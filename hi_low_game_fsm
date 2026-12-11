@@ -1,0 +1,150 @@
+module hi_low_game_fsm(
+    input clk,
+    input rst,
+    input btn_start,
+    input btn_higher,
+    input btn_lower,
+    input shuffle_done,
+    input [3:0] live_rank,
+    input [1:0] live_suit,
+    output reg start_shuffle, 
+    output reg [5:0] card_idx,     
+    output reg [3:0] curr_rank,     
+    output reg [1:0] curr_suit,   
+    output reg [5:0] score,        
+    output reg game_over,     // High when player loses or finishes deck
+    output reg game_win       // High if player clears all 51 guesses
+);
+
+    parameter   [2:0]   S_INIT = 3'd0,
+                        S_SHUFFLING = 3'd1,
+                        S_DEAL_FIRST = 3'd2,
+                        S_WAIT_GUESS = 3'd3,
+                        S_FETCH_NEXT = 3'd4,
+                        S_EVALUATE   = 3'd5,
+                        S_GAME_OVER  = 3'd6;
+
+    reg [2:0] state;
+    reg guess_is_higher; // 1 = higher, 0 = lower
+
+    always @(posedge clk or negedge rst) begin
+        if(rst == 1'b0) begin
+            state           <= S_INIT;
+            start_shuffle   <= 1'b0;
+            card_idx        <= 6'd0;
+            curr_rank       <= 4'd0;
+            curr_suit       <= 2'd0;
+            score           <= 6'd0;
+            game_over       <= 1'b0;
+            game_win        <= 1'b0;
+            guess_is_higher <= 1'b0;
+        end else begin
+            start_shuffle <= 1'b0; // Default low
+
+            case (state)
+                // Wait for player to start a new game
+                S_INIT: begin
+                    if (btn_start) begin
+                        score <= 6'd0;
+                        card_idx <= 6'd0;
+                        game_over <= 1'b0;
+                        game_win <= 1'b0;
+                        start_shuffle <= 1'b1;
+                        state <= S_SHUFFLING;
+                    end
+                end
+
+                // Wait for Fisher-Yates shuffle to complete
+                S_SHUFFLING: begin
+                    if (shuffle_done) begin
+                        card_idx <= 6'd0;
+                        state    <= S_DEAL_FIRST;
+                    end
+                end
+
+                // Latch card 0 (1-cycle wait ensures card_deck/decoder outputs settle)
+                S_DEAL_FIRST: begin
+                    curr_rank <= live_rank;
+                    curr_suit <= live_suit;
+                    state     <= S_WAIT_GUESS;
+                end
+
+                // Wait for Higher or Lower button press
+                S_WAIT_GUESS: begin
+                    if (btn_start) begin
+                        // Allow mid-game restart
+                        score <= 6'd0;
+                        card_idx <= 6'd0;
+                        game_over <= 1'b0;
+                        game_win <= 1'b0;
+                        start_shuffle <= 1'b1;
+                        state <= S_SHUFFLING;
+                    end else if (btn_higher) begin
+                        guess_is_higher <= 1'b1;
+                        card_idx <= card_idx + 6'd1;
+                        state <= S_FETCH_NEXT;
+                    end else if (btn_lower) begin
+                        guess_is_higher <= 1'b0;
+                        card_idx <= card_idx + 6'd1;
+                        state <= S_FETCH_NEXT;
+                    end
+                end
+
+                // Wait 1 clock cycle for new card_idx to propagate through deck & decoder
+                S_FETCH_NEXT: begin
+                    state <= S_EVALUATE;
+                end
+
+                // Compare new card (live_rank) against previous card (curr_rank)
+                S_EVALUATE: begin
+                    if (live_rank == curr_rank) begin
+                        // Tie: update displayed card and continue without penalty
+                        curr_rank <= live_rank;
+                        curr_suit <= live_suit;
+                        if (card_idx == 6'd51) begin
+                            game_win <= 1'b1;
+                            game_over <= 1'b1;
+                            state <= S_GAME_OVER;
+                        end else begin
+                            state <= S_WAIT_GUESS;
+                        end
+                    end else if ((guess_is_higher && (live_rank > curr_rank)) ||
+                                 (!guess_is_higher && (live_rank < curr_rank))) begin
+                        // Correct guess
+                        score <= score + 6'd1;
+                        curr_rank <= live_rank;
+                        curr_suit <= live_suit;
+                        if (card_idx == 6'd51) begin
+                            game_win <= 1'b1;
+                            game_over <= 1'b1;
+                            state <= S_GAME_OVER;
+                        end else begin
+                            state <= S_WAIT_GUESS;
+                        end
+                    end else begin
+                        // Wrong guess: reveal the card that beat the player and end game
+                        curr_rank <= live_rank;
+                        curr_suit <= live_suit;
+                        game_over <= 1'b1;
+                        state <= S_GAME_OVER;
+                    end
+                end
+
+                // Hold final state until player presses Start to play again
+                S_GAME_OVER: begin
+                    if (btn_start) begin
+                        score <= 6'd0;
+                        card_idx <= 6'd0;
+                        game_over <= 1'b0;
+                        game_win <= 1'b0;
+                        start_shuffle <= 1'b1;
+                        state <= S_SHUFFLING;
+                    end
+                end
+
+                default: state <= S_INIT;
+            endcase
+        end
+    end
+
+endmodule
