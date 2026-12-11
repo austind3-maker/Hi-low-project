@@ -1,15 +1,18 @@
 module card_deck (
     input clk,
-    input rst_n,
+    input rst,
+    input swap_en,
+    input [5:0] swap_i, // Target index from deck_shuffler
+    input [5:0] swap_j, // Random index from deck_shuffler
     input [5:0] card_idx, // Selects which card (0-51) to output
-    output reg [5:0] card_out // Single 6-bit card output for card_decoder
+    output [5:0] card_out // Single 6-bit card output for card_decoder
 );
 
     // Internal 52-card storage 
-    reg [50:] deck [0:51];
+    reg [5:0] deck [0:51];
 
     // Continuously output the selected card
-    assign card_out = deck[card_idx];
+    assign card_out = (card_idx <= 6'd51) ? deck[card_idx] : 6'd0;
 
     // Suit Encoding (2 bits)
     parameter [1:0] SUIT_SPADES   = 2'd0,
@@ -25,8 +28,8 @@ module card_deck (
                      RANK_K  = 4'd12;
 
     // Hard-encoded 52-card deck reset (synthesizes cleanly to 312 FFs)
-    always @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
+    always @(posedge clk or negedge rst) begin
+        if (rst == 1'b0) begin
             // Spades (0 - 12)
             deck[0]  <= 6'd0;   deck[1]  <= 6'd1;   deck[2]  <= 6'd2;   deck[3]  <= 6'd3;
             deck[4]  <= 6'd4;   deck[5]  <= 6'd5;   deck[6]  <= 6'd6;   deck[7]  <= 6'd7;
@@ -50,8 +53,10 @@ module card_deck (
             deck[43] <= 6'd43;  deck[44] <= 6'd44;  deck[45] <= 6'd45;  deck[46] <= 6'd46;
             deck[47] <= 6'd47;  deck[48] <= 6'd48;  deck[49] <= 6'd49;  deck[50] <= 6'd50;
             deck[51] <= 6'd51;
-        end
+        end else if (swap_en) begin
         // Add Fisher-Yates swap logic here on clock edges
+        deck[swap_i] <= deck[swap_j];
+        deck[swap_j] <= deck[swap_i];
+        end
     end
-
 endmodule
